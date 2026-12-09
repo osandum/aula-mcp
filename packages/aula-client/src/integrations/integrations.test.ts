@@ -1031,6 +1031,43 @@ describe('Pay4ItClient', () => {
     expect(menu.searchParams.get('start')).toBe('2026-05-04');
   });
 
+  test('getSkolemad with menu logs in once per child, not once per wallet', async () => {
+    const http = new FakeHttp().enqueue(
+      {
+        status: 200,
+        body: JSON.stringify({
+          Wallets: [
+            { WalletID: 'W-1', Name: 'Emilie', Dates: { '2026-05-04T00:00:00': ['Lasagne'] } },
+            { WalletID: 'W-2', Name: 'Emilie', Dates: { '2026-05-04T00:00:00': [] } },
+          ],
+        }),
+      },
+      { status: 200, body: '<html></html>' },
+      {
+        status: 200,
+        body: JSON.stringify([
+          { WalletID: 'W-1', Customers: [{ FoodPlan: { CustomerID: 1, ID: 2 } }] },
+        ]),
+      },
+      {
+        status: 200,
+        body: JSON.stringify({
+          Days: [
+            { Day: 0, Products: [{ Name: 'Lasagne', MasterCaterInfo: { MenuGroup: 'DIS' } }] },
+          ],
+        }),
+      },
+    );
+    const client = new Pay4ItClient({ http: http.asHttpClient(), widgets: fakeWidgets() });
+    const meals = await client.getSkolemad(ctx(), { menu: true });
+    expect(meals.warnings).toBeUndefined();
+    expect(meals.children.map((c) => c.days[0]?.mainCourse)).toEqual(['Lasagne', 'Lasagne']);
+    const logins = http.requested.filter((r) => r.url.includes('/aula/login'));
+    expect(logins).toHaveLength(1);
+    expect(new URL(logins[0]?.url ?? '').searchParams.get('returnUrl')).toContain('walletID=W-1');
+    expect(http.requested).toHaveLength(4);
+  });
+
   test('a rejected SSO login becomes a warning, orders are still returned', async () => {
     const http = new FakeHttp().enqueue(
       {

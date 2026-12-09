@@ -184,10 +184,20 @@ export class Pay4ItClient {
     });
     const warnings = emptyWarnings(childs, children.length);
     if (opts.menu) {
+      // Each guardian has their own wallet for the same child, but the menu is the
+      // child's: log in once per child, through its first wallet. Every login is an
+      // SSO session on skolemad-klub.kk.dk, and too many get the accounts blocked.
+      const menus = new Map<string, Promise<Map<string, MenuDay>>>();
       for (const child of children) {
         if (!child.walletId) continue;
+        const key = child.childName ?? child.walletId;
+        let pending = menus.get(key);
+        if (!pending) {
+          pending = this.getMenu(child.walletId, monday);
+          menus.set(key, pending);
+        }
         try {
-          const menu = await this.getMenu(child.walletId, monday);
+          const menu = await pending;
           for (const day of child.days) {
             const m = menu.get(day.date);
             if (!m) continue;
@@ -196,7 +206,8 @@ export class Pay4ItClient {
             if (m.closed) day.closed = true;
           }
         } catch (err) {
-          warnings.push(`Skolemad menu unavailable: ${(err as Error).message}`);
+          const warning = `Skolemad menu unavailable: ${(err as Error).message}`;
+          if (!warnings.includes(warning)) warnings.push(warning);
         }
       }
     }
